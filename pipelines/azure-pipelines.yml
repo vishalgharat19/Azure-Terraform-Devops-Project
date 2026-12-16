@@ -1,0 +1,123 @@
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  terraformVersion: '1.10.5'
+  workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/dev'
+  serviceConnection: 'sc-azure-terraform'
+  planArtifact: 'terraform-plan'
+
+stages:
+
+# STAGE 1: TERRAFORM PLAN
+- stage: TerraformPlan
+  displayName: 'Terraform Plan'
+
+  jobs:
+  - job: Plan
+    displayName: 'Initialize, Validate and Plan'
+
+    pool:
+      vmImage: 'ubuntu-latest'
+
+    steps:
+
+    - checkout: self
+
+    - task: TerraformInstaller@1
+      displayName: 'Install Terraform'
+      inputs:
+        terraformVersion: '$(terraformVersion)'
+
+    - task: AzureCLI@2
+      displayName: 'Terraform Init, Validate and Plan'
+      inputs:
+        azureSubscription: '$(serviceConnection)'
+        scriptType: bash
+        scriptLocation: inlineScript
+        addSpnToEnvironment: false
+        inlineScript: |
+          set -euo pipefail
+
+          cd "$(workingDirectory)"
+
+          terraform version
+
+          terraform init -input=false
+
+          terraform fmt -check -recursive
+
+          terraform validate
+
+          terraform plan \
+            -input=false \
+            -lock-timeout=5m \
+            -out="$(Build.ArtifactStagingDirectory)/tfplan"
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish Terraform Plan'
+      inputs:
+        targetPath: '$(Build.ArtifactStagingDirectory)/tfplan'
+        artifact: '$(planArtifact)'
+
+# STAGE 2: APPROVAL AND APPLY
+- stage: TerraformApply
+  displayName: 'Terraform Apply'
+  dependsOn: TerraformPlan
+  condition: succeeded()
+
+  jobs:
+  - deployment: Apply
+    displayName: 'Apply Approved Terraform Plan'
+
+    environment: 'terraform-dev-approval'
+
+    pool:
+      vmImage: 'ubuntu-latest'
+
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - checkout: self
+
+          - task: TerraformInstaller@1
+            displayName: 'Install Terraform'
+            inputs:
+              terraformVersion: '$(terraformVersion)'
+
+          - task: DownloadPipelineArtifact@2
+            displayName: 'Download Terraform Plan'
+            inputs:
+              buildType: 'current'
+              artifactName: '$(planArtifact)'
+              targetPath: '$(Pipeline.Workspace)/terraform-plan'
+
+          - task: AzureCLI@2
+            displayName: 'Apply Approved Plan'
+            inputs:
+              azureSubscription: '$(serviceConnection)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                cd "$(workingDirectory)"
+
+                terraform init -input=false
+
+                terraform apply \
+                  -input=false \
+                  -lock-timeout=5m \
+                  "$(Pipeline.Workspace)/terraform-plan/tfplan"
+
+                terraform output
