@@ -1,640 +1,533 @@
-
 # Automated Azure Infrastructure Provisioning Using Terraform and Azure DevOps
 
 ![Azure](https://img.shields.io/badge/Cloud-Microsoft%20Azure-blue)
 ![Terraform](https://img.shields.io/badge/IaC-Terraform-purple)
 ![Azure DevOps](https://img.shields.io/badge/CI%2FCD-Azure%20DevOps-blue)
-![Git](https://img.shields.io/badge/Version%20Control-Git-orange)
-![Platform](https://img.shields.io/badge/OS-Ubuntu%20Linux-orange)
+![GitHub](https://img.shields.io/badge/Source-GitHub-black)
+![Linux](https://img.shields.io/badge/VM-Ubuntu%2022.04-orange)
 
-## 1. Project Overview
+This repository is a hands-on project for provisioning Azure infrastructure with Terraform and deploying approved infrastructure changes through an Azure DevOps YAML pipeline.
 
-This project demonstrates end-to-end Azure infrastructure provisioning using Terraform (Infrastructure as Code) and Azure DevOps CI/CD pipelines.
+The guide below follows the files and resource definitions currently in this repository.
 
-The objective is to automate the creation and management of Azure infrastructure using Terraform and implement an approval-based deployment workflow through Azure DevOps.
+## 1. What this project deploys
 
-The project provisions Azure resources, configures remote Terraform state management using Azure Blob Storage, and automates Terraform plan and apply operations through CI/CD pipelines.
+The Terraform configuration provisions:
 
-## 2. Project Objectives
-
-- Automate Azure infrastructure provisioning using Terraform.
-- Maintain Terraform code in a GitHub repository.
-- Create and configure Azure Resource Groups.
-- Deploy Azure Virtual Networks and subnets.
-- Configure Network Security Groups (NSGs).
-- Provision an Ubuntu Linux Virtual Machine.
-- Configure Azure Storage Account for Terraform remote state.
-- Integrate GitHub with Azure DevOps.
-- Automate Terraform initialization, validation and planning.
-- Implement manual approval before infrastructure deployment.
-- Execute Terraform Apply through Azure DevOps pipelines.
-
-## 3. Architecture
-
-The project follows this workflow:
-
-GitHub Repository
-        |
-        v
-Terraform Configuration
-        |
-        v
-Azure Resource Group
-        |
-        v
-Virtual Network (VNet)
-        |
-        +------------------+
-        |                  |
-        v                  v
-    Web Subnet         App Subnet
-        |                  |
-        v                  v
-    Web NSG             App NSG
-        |
-        v
-    Azure VM
-        |
-        v
-Azure Storage Account
-        |
-        v
-Terraform Remote State
-        |
-        v
-Azure DevOps CI/CD
-        |
-        v
-Terraform Init
-        |
-        v
-Terraform Validate
-        |
-        v
-Terraform Plan
-        |
-        v
-Manual Approval
-        |
-        v
-Terraform Apply
-        |
-        v
-Azure Infrastructure Deployed
-
-Note: The Azure Storage Account and state container are created first through a separate bootstrap Terraform configuration. The main infrastructure then uses this storage account as its remote backend.
-
-## 4. Technologies Used
-
-| Technology | Purpose |
+| Resource | Name / configuration |
 |---|---|
-| Microsoft Azure | Cloud Infrastructure |
-| Terraform | Infrastructure as Code |
-| Azure CLI | Azure Resource Management |
-| Git | Version Control |
-| GitHub | Source Code Repository |
-| Azure DevOps | CI/CD Automation |
-| Azure Blob Storage | Terraform Remote State |
-| Azure Virtual Network | Network Infrastructure |
-| Network Security Group | Network Security |
-| Ubuntu Linux | Virtual Machine Operating System |
-| YAML | Pipeline Configuration |
-| PowerShell / Bash | Command Execution |
+| State resource group | `rg-terraform-state` |
+| State storage account | `tfstatevishal2026` (must be globally unique) |
+| Blob container | `tfstate` |
+| Development resource group | `rg-terraform-dev` |
+| Virtual network | `vnet-terraform-dev` — `10.0.0.0/16` |
+| Web subnet | `snet-web` — `10.0.1.0/24` |
+| App subnet | `snet-app` — `10.0.2.0/24` |
+| Web NSG | `nsg-web-dev` |
+| App NSG | `nsg-app-dev` |
+| Public IP | `pip-terraform-web` |
+| Network interface | `nic-terraform-web` |
+| Linux VM | `vm-terraform-web` — Ubuntu 22.04 LTS |
 
-## 5. Azure Resources
+The VM is attached to the Web subnet. The App subnet and App NSG are created as a foundation for a future application tier; this code does not currently deploy a second VM into that subnet.
 
-The following resources are provisioned:
+The Web NSG allows HTTP (TCP 80) from the Internet and SSH (TCP 22) only from the administrator CIDR supplied to Terraform. The App NSG allows TCP 8080 from the Web subnet.
 
-| Resource | Name |
-|---|---|
-| Resource Group | rg-terraform-dev |
-| VNet | vnet-terraform-dev |
-| Web Subnet | snet-web |
-| App Subnet | snet-app |
-| Web NSG | nsg-web-dev |
-| App NSG | nsg-app-dev |
-| Public IP | pip-terraform-web |
-| Network Interface | nic-terraform-web |
-| Virtual Machine | vm-terraform-web |
-| State Resource Group | rg-terraform-state |
-| State Container | tfstate |
+## 2. Architecture and deployment flow
 
-Region: Central India
+1. Clone the GitHub repository.
+2. Use the bootstrap Terraform configuration to create the storage account and private blob container for remote state.
+3. Configure the development environment's Azure Blob backend.
+4. Generate an SSH key pair and set the public key and permitted SSH source IP.
+5. Run Terraform locally to validate, plan and provision the development network and VM.
+6. Push the Terraform repository to GitHub.
+7. Connect the repository to Azure Pipelines and configure the Azure service connection, variable group and approval environment.
+8. The pipeline initializes, formats, validates and plans the Terraform configuration, then publishes the saved plan.
+9. An authorized reviewer approves the `terraform-dev-approval` environment check.
+10. The apply stage downloads and applies that saved plan.
 
-VM Operating System: Ubuntu 22.04 LTS
+```mermaid
+flowchart TD
+  A[GitHub repository] --> B[Bootstrap Terraform]
+  B --> C[Azure Storage Account + private tfstate container]
+  C --> D[Terraform dev environment / AzureRM backend]
+  D --> E[Resource Group, VNet, Subnets, NSGs, Ubuntu VM]
+  A --> F[Azure DevOps YAML pipeline]
+  F --> G[Terraform Init / Format / Validate / Plan]
+  G --> H[Publish plan artifact]
+  H --> I{Environment approval}
+  I -->|Approved| J[Download saved plan]
+  J --> K[Terraform Apply]
+  K --> L[Verify Azure resources]
+  I -->|Rejected| M[Apply stage does not run]
+```
 
-## 6. Network Configuration
+## 3. Repository structure
 
-| Component | CIDR / Configuration |
-|---|---|
-| Virtual Network | 10.0.0.0/16 |
-| Web Subnet | 10.0.1.0/24 |
-| App Subnet | 10.0.2.0/24 |
-| HTTP | TCP 80 |
-| SSH | TCP 22 |
-| App Communication | TCP 8080 |
+```text
+Azure-Terraform-Devops-Project/
+├── terraform/
+│   ├── bootstrap/
+│   │   └── main.tf
+│   └── environments/
+│       └── dev/
+│           ├── backend.tf
+│           ├── main.tf
+│           ├── outputs.tf
+│           ├── providers.tf
+│           ├── terraform.tfvars
+│           └── variables.tf
+├── pipelines/
+│   └── azure-pipelines.yml
+├── docs/
+│   └── architecture.md
+├── .gitignore
+├── LICENSE
+└── README.md
+```
 
-SSH access is restricted to an administrator's public IP address.
+## 4. Prerequisites
 
-The App Subnet is provisioned for future application-tier expansion.
+You need:
 
-## 7. Project Directory Structure
+- An Azure subscription with permission to create resource groups, networking, storage and virtual machines.
+- A GitHub account with access to this repository.
+- An Azure DevOps organization and project.
+- Git.
+- Terraform CLI (the pipeline installs Terraform 1.10.5).
+- Azure CLI.
+- Visual Studio Code or another text editor.
+- An SSH client (OpenSSH is available on current Windows, Linux and macOS systems).
 
-azure-terraform-devops-project/
-|
-+-- terraform/
-|   |
-|   +-- bootstrap/
-|   |   +-- main.tf
-|   |
-|   +-- environments/
-|       |
-|       +-- dev/
-|           +-- main.tf
-|           +-- variables.tf
-|           +-- outputs.tf
-|           +-- providers.tf
-|           +-- backend.tf
-|           +-- terraform.tfvars
-|           +-- .terraform.lock.hcl
-|
-+-- pipelines/
-|   +-- azure-pipelines.yml
-|
-+-- docs/
-|   +-- architecture.md
-|
-+-- .gitignore
-+-- README.md
+Check your local installations:
 
-Note: terraform.tfvars contains local configuration and must not be committed if it contains sensitive values. Provide pipeline variables through Azure DevOps.
-
-## 8. Prerequisites
-
-Before starting, install the following tools:
-
-1. Visual Studio Code
-2. Terraform
-3. Azure CLI
-4. Git
-5. GitHub Account
-6. Azure Subscription
-7. Azure DevOps Organization
-8. SSH Key Pair
-
-Verify installations:
-
-terraform --version
-
-az --version
-
+```bash
 git --version
+terraform version
+az version
+ssh -V
+```
 
-Authenticate with Azure:
+> **Cost warning:** Azure resources incur charges while they exist. A VM, public IP and storage account may continue to cost money after you finish testing. Use a non-production subscription, review pricing and remove the development resources after testing.
 
+## 5. Step-by-step implementation
+
+### Step 1 — Clone this repository
+
+Open PowerShell, Windows Terminal, WSL or a Linux terminal:
+
+```bash
+git clone https://github.com/vishalgharat19/Azure-Terraform-Devops-Project.git
+cd Azure-Terraform-Devops-Project
+```
+
+Confirm the repository files:
+
+```bash
+git status
+ls
+```
+
+On PowerShell, use `dir` instead of `ls` if preferred.
+
+### Step 2 — Sign in to Azure and select the subscription
+
+```bash
 az login
+az account list --output table
+az account set --subscription "<YOUR_SUBSCRIPTION_ID>"
+az account show --output table
+```
 
-Select the required subscription:
+Check that the selected subscription is the one where you intend to create the lab resources.
 
-az account set --subscription "YOUR_SUBSCRIPTION_ID"
+### Step 3 — Create the remote Terraform state storage
 
-Verify:
+The bootstrap configuration creates the state resource group, storage account and private blob container. The storage account is created before the main Terraform environment because Terraform cannot initialize a remote backend that does not exist yet.
 
-az account show
+Open the bootstrap directory:
 
-## 9. Implementation Steps
-
-### Step 1: Clone GitHub Repository
-
-git clone https://github.com/YOUR_USERNAME/azure-terraform-devops-project.git
-
-cd azure-terraform-devops-project
-
-### Step 2: Configure Terraform Bootstrap
-
-Navigate to:
-
+```bash
 cd terraform/bootstrap
+```
 
-Initialize Terraform:
+**Important: check the storage account name before running Terraform.** The current file uses `tfstatevishal2026`. Azure storage account names must be globally unique, lowercase, 3–24 characters, and contain only letters and numbers. If this name is unavailable, edit the `name` value in `terraform/bootstrap/main.tf` and use the same new name in `terraform/environments/dev/backend.tf`.
 
+Initialize and validate:
+
+```bash
 terraform init
-
-Validate Terraform configuration:
-
+terraform fmt
 terraform validate
+terraform plan -out=bootstrap.tfplan
+```
 
-Generate execution plan:
+Review the plan. It should show the state resource group, storage account and blob container. Create them:
 
-terraform plan
+```bash
+terraform apply bootstrap.tfplan
+```
 
-Create Azure remote state resources:
+Check the resources in Azure Portal or with:
 
-terraform apply
+```bash
+az group show --name rg-terraform-state --output table
+az storage account show --name <YOUR_STORAGE_ACCOUNT_NAME> --resource-group rg-terraform-state --output table
+```
 
-This creates:
+Keep the bootstrap state file safe. It is local by default, because this configuration creates the backend storage itself. Do not lose that state file or delete the state storage account while the development Terraform state still depends on it. The storage account resource has `prevent_destroy` enabled.
 
-- Resource Group
-- Storage Account
-- Blob Container
+### Step 4 — Configure the development Terraform backend
 
-The Storage Account is used for Terraform remote state management.
+Open `terraform/environments/dev/backend.tf`. Ensure the storage account name matches the account created in Step 3:
 
-### Step 3: Configure Remote Backend
-
-Navigate to:
-
-cd ../environments/dev
-
-Configure backend.tf with the actual Azure Storage Account name.
-
-Example:
-
+```hcl
 terraform {
   backend "azurerm" {
     resource_group_name  = "rg-terraform-state"
     storage_account_name = "YOUR_STORAGE_ACCOUNT_NAME"
     container_name       = "tfstate"
     key                  = "dev.terraform.tfstate"
-    use_azuread_auth     = true
+
+    use_azuread_auth = true
   }
 }
+```
 
-Initialize the backend:
+The checked-in file currently uses `tfstatevishal2026`; change it only if you chose a different name in the bootstrap configuration.
 
+The backend uses Microsoft Entra ID authentication. For local commands, the signed-in Azure CLI identity must be able to access the blob data. For Azure DevOps, grant the pipeline service-connection identity the required blob data permission (see Step 10).
+
+### Step 5 — Generate an SSH key pair
+
+Generate a dedicated key for this lab. Do not upload the private key to GitHub or put it in the Azure DevOps variable group.
+
+**Linux / WSL / macOS:**
+
+```bash
+mkdir -p ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/azure_devops_vm
+cat ~/.ssh/azure_devops_vm.pub
+```
+
+**Windows PowerShell:**
+
+```powershell
+ssh-keygen -t ed25519 -f "$HOME\.ssh\azure_devops_vm"
+Get-Content "$HOME\.ssh\azure_devops_vm.pub"
+```
+
+Copy the entire public-key line from the `.pub` file. Keep the private key file `azure_devops_vm` secure.
+
+Find your current public IPv4 address using a trusted IP-check service, then use that address with `/32` (for example, `203.0.113.10/32`). Do not use the example address as your real IP.
+
+### Step 6 — Configure Terraform input variables
+
+The development configuration requires:
+
+- `admin_username`
+- `admin_ssh_public_key`
+- `allowed_ssh_cidr`
+
+In `terraform/environments/dev/terraform.tfvars`, replace the placeholders with your own values:
+
+```hcl
+admin_username      = "azureadmin"
+admin_ssh_public_key = "ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY"
+allowed_ssh_cidr     = "REPLACE_WITH_YOUR_PUBLIC_IP/32"
+```
+
+Use the actual public key from Step 5 and your actual public IP with `/32`. Do not put the private key in this file.
+
+The repository's `.gitignore` excludes `*.tfvars`. Keep your populated local `terraform.tfvars` untracked. Do not commit credentials, private keys, Terraform state files or plan files.
+
+### Step 7 — Initialize and deploy the development infrastructure locally
+
+From the repository root:
+
+```bash
+cd terraform/environments/dev
 terraform init
-
-The Terraform state file will be stored in Azure Blob Storage.
-
-### Step 4: Generate SSH Keys
-
-Generate an SSH key pair:
-
-ssh-keygen -t ed25519 -f "$HOME/.ssh/azure_devops_vm"
-
-Retrieve the public key:
-
-Get-Content "$HOME/.ssh/azure_devops_vm.pub"
-
-Configure the public key and administrator IP address in terraform.tfvars.
-
-Never upload your private SSH key to GitHub.
-
-### Step 5: Deploy Azure Infrastructure
-
-Validate configuration:
-
-terraform validate
-
-Format Terraform files:
-
 terraform fmt -recursive
-
-Generate Terraform plan:
-
+terraform validate
 terraform plan -out=tfplan
+```
 
-Review the plan.
+Read the plan carefully. It should include the development resource group, VNet, two subnets, two NSGs and associations, public IP, network interface and Ubuntu VM.
 
-Apply the configuration:
+When the plan is correct, apply the saved plan:
 
+```bash
 terraform apply tfplan
+```
 
-Verify deployed resources:
+Review the outputs and state:
 
-terraform state list
-
-View outputs:
-
+```bash
 terraform output
-
-### Step 6: Connect to Azure Virtual Machine
-
-Retrieve the VM public IP from Terraform outputs.
-
-Connect using SSH:
-
-ssh -i "$HOME/.ssh/azure_devops_vm" azureadmin@YOUR_VM_PUBLIC_IP
-
-## 10. Azure DevOps CI/CD Configuration
-
-### Step 1: Create Azure DevOps Project
-
-Open:
-
-https://dev.azure.com/
-
-Create an organization and project.
-
-Project name:
-
-Azure-Terraform-DevOps
-
-### Step 2: Create Azure Service Connection
-
-Navigate to:
-
-Project Settings
-    |
-    v
-Service Connections
-    |
-    v
-New Service Connection
-    |
-    v
-Azure Resource Manager
-
-Configure:
-
-- Connection Name: sc-azure-terraform
-- Authentication: Workload Identity Federation
-- Subscription: Your Azure Subscription
-
-Assign the minimum required permissions to the service connection identity.
-
-Required permissions include:
-
-- Azure Resource Manager Contributor permissions at the appropriate scope.
-- Storage Blob Data Contributor for Terraform remote state access.
-
-### Step 3: Create Azure DevOps Environment
-
-Navigate to:
-
-Pipelines
-    |
-    v
-Environments
-    |
-    v
-New Environment
-
-Environment Name:
-
-terraform-dev-approval
-
-Configure an approval check under:
-
-Approvals and Checks
-
-Add the authorized reviewer.
-
-### Step 4: Configure Pipeline Variables
-
-Create a variable group:
-
-terraform-dev-variables
-
-Configure:
-
-TF_VAR_admin_username
-TF_VAR_admin_ssh_public_key
-TF_VAR_allowed_ssh_cidr
-
-Link the variable group to the pipeline.
-
-Do not store private keys or credentials in the repository.
-
-### Step 5: Configure Pipeline YAML
-
-Pipeline file:
-
-pipelines/azure-pipelines.yml
-
-The pipeline executes the following tasks:
-
-1. Install Terraform.
-2. Authenticate with Azure.
-3. Initialize Terraform.
-4. Format and validate Terraform code.
-5. Generate Terraform plan.
-6. Publish Terraform plan artifact.
-7. Wait for manual approval.
-8. Download the approved plan.
-9. Execute Terraform Apply.
-10. Display Terraform outputs.
-
-### Step 6: Run the Pipeline
-
-Navigate to:
-
-Azure DevOps
-    |
-    v
-Pipelines
-    |
-    v
-New Pipeline
-
-Connect your GitHub repository.
-
-Select:
-
-Existing Azure Pipelines YAML file
-
-Choose:
-
-/pipelines/azure-pipelines.yml
-
-Run the pipeline.
-
-## 11. CI/CD Workflow
-
-### Stage 1: Terraform Plan
-
-The first stage performs:
-
-- Terraform Installation
-- Terraform Init
-- Terraform Format Check
-- Terraform Validate
-- Terraform Plan
-- Plan Artifact Publication
-
-The generated Terraform plan is published as a pipeline artifact.
-
-### Stage 2: Manual Approval
-
-The pipeline pauses at the deployment environment.
-
-The authorized reviewer checks the proposed infrastructure changes.
-
-Approval:
-The pipeline proceeds to deployment.
-
-Rejection:
-The deployment stage does not execute.
-
-### Stage 3: Terraform Apply
-
-After approval:
-
-- Download the previously generated Terraform plan.
-- Authenticate with Azure.
-- Initialize Terraform backend.
-- Execute Terraform Apply.
-- Display deployment outputs.
-
-The same saved plan is applied to ensure the deployment matches the reviewed plan.
-
-## 12. Verification Commands
-
-Check Azure Resource Groups:
-
-az group list --output table
-
-Check Virtual Machines:
-
-az vm list --output table
-
-Check Virtual Networks:
-
-az network vnet list --output table
-
-Check Network Security Groups:
-
-az network nsg list --output table
-
-Check Storage Accounts:
-
-az storage account list --output table
-
-Check Terraform state:
-
 terraform state list
+terraform output -raw vm_public_ip
+```
 
-Check Terraform outputs:
+If you previously initialized this directory with a different backend configuration, Terraform may ask you to reconfigure or migrate state. For a new lab setup, use `terraform init -reconfigure` only after confirming the target backend and understanding where any existing state is stored. Do not casually overwrite or discard an existing state file.
 
-terraform output
+### Step 8 — Connect to the Ubuntu virtual machine
 
-## 13. Security Best Practices
+Retrieve the VM public IP:
 
-- Use Azure Workload Identity Federation for CI/CD authentication.
-- Store Terraform state in a private Azure Blob Storage container.
-- Enable appropriate Azure RBAC permissions.
-- Never commit secrets or private SSH keys.
-- Restrict SSH access to trusted IP addresses.
-- Protect the main Git branch.
-- Enable Azure DevOps pipeline approval checks.
-- Restrict access to Terraform plan artifacts.
-- Use state locking to prevent concurrent state modifications.
-- Enable storage account recovery and appropriate backup protections.
-- Use separate Terraform state files for different environments.
+```bash
+terraform output -raw vm_public_ip
+```
 
-## 14. Troubleshooting
+Connect from Linux, WSL or macOS:
 
-| Issue | Solution |
+```bash
+ssh -i ~/.ssh/azure_devops_vm azureadmin@<VM_PUBLIC_IP>
+```
+
+Connect from Windows PowerShell:
+
+```powershell
+ssh -i "$HOME\.ssh\azure_devops_vm" azureadmin@<VM_PUBLIC_IP>
+```
+
+The VM uses SSH public-key authentication; password authentication is disabled. The NSG only permits SSH from the CIDR configured in `allowed_ssh_cidr`. If your public IP changes, update the variable and apply the Terraform change before trying again.
+
+The current project provisions the VM but does not install a web server. HTTP port 80 is allowed by the Web NSG, but you will not see a web page until you install and configure an HTTP service yourself.
+
+### Step 9 — Push your configured code to GitHub
+
+The provided `terraform.tfvars` contains placeholders and should remain untracked. Confirm that it is ignored:
+
+```bash
+git status --short
+git check-ignore terraform/environments/dev/terraform.tfvars
+```
+
+Commit only source/configuration files that do not contain secrets:
+
+```bash
+git add README.md terraform/bootstrap/main.tf terraform/environments/dev/backend.tf terraform/environments/dev/main.tf terraform/environments/dev/outputs.tf terraform/environments/dev/providers.tf terraform/environments/dev/variables.tf pipelines/azure-pipelines.yml .gitignore
+git commit -m "Document Terraform Azure DevOps deployment steps"
+git push origin main
+```
+
+If you make additional safe changes, stage those files as well. Do not use `git add -f` on `terraform.tfvars`, private keys, state files or plan artifacts.
+
+## 6. Configure Azure DevOps
+
+### Step 10 — Create an Azure DevOps project and connect GitHub
+
+1. Open [https://dev.azure.com/](https://dev.azure.com/).
+2. Create an organization if you do not already have one.
+3. Create a project, for example `Azure-Terraform-DevOps`.
+4. Open **Pipelines → New pipeline**.
+5. Select **GitHub** and authorize Azure DevOps to access this repository.
+6. Select `vishalgharat19/Azure-Terraform-Devops-Project`.
+7. Choose **Existing Azure Pipelines YAML file**.
+8. Select branch `main` and path `/pipelines/azure-pipelines.yml`.
+9. Save the pipeline.
+
+The YAML currently has both a `main` push trigger and a `main` pull-request trigger. Review the PR behavior before enabling it in a project where pipeline runs can reach deployment resources. Protect the main branch and use separate validation-only behavior for PRs if you do not want PR validation to start an infrastructure apply workflow.
+
+### Step 11 — Create the Azure Resource Manager service connection
+
+In Azure DevOps:
+
+1. Open **Project settings → Service connections**.
+2. Select **New service connection → Azure Resource Manager**.
+3. Choose **Workload identity federation** where available.
+4. Select the correct Azure subscription and scope.
+5. Name the connection exactly:
+
+   `sc-azure-terraform`
+
+6. Complete the federation setup and grant the service connection access to the pipeline.
+
+The identity needs permission to create and manage the resources in the target development scope (commonly an appropriately scoped **Contributor** role for this learning project) and **Storage Blob Data Contributor** on the Terraform state storage account or container. Azure management-plane Contributor alone does not grant blob data access. Follow your organization's least-privilege policy; avoid granting broad subscription permissions when a narrower scope is sufficient.
+
+Because the backend has `use_azuread_auth = true`, the identity used by the pipeline must be able to access the state blob through Microsoft Entra ID.
+
+### Step 12 — Create the approval environment
+
+1. Open **Pipelines → Environments**.
+2. Create an environment named exactly:
+
+   `terraform-dev-approval`
+
+3. Open the environment's **Approvals and checks**.
+4. Add an **Approvals** check.
+5. Select the authorized reviewer(s) and configure the required approval policy.
+6. Save the check.
+
+The pipeline's deployment job targets this environment. The apply stage should pause for review before executing when the check is configured correctly.
+
+### Step 13 — Create the pipeline variable group
+
+The pipeline YAML reads its service connection from the variable `serviceConnection`, set to `sc-azure-terraform`. Terraform inputs are supplied through environment variables, which Terraform maps to input variables using the `TF_VAR_` prefix.
+
+In Azure DevOps, open **Pipelines → Library → + Variable group** and create:
+
+`terraform-dev-variables`
+
+The current checked-in YAML does not yet reference this variable group. To use the variable group, add the following under the YAML's top-level `variables:` section:
+
+```yaml
+variables:
+  - group: terraform-dev-variables
+  - name: terraformVersion
+    value: '1.10.5'
+  - name: workingDirectory
+    value: '$(System.DefaultWorkingDirectory)/terraform/environments/dev'
+  - name: serviceConnection
+    value: 'sc-azure-terraform'
+  - name: planArtifact
+    value: 'terraform-plan'
+```
+
+Create these variables in the group:
+
+| Variable | Value |
 |---|---|
-| Terraform not recognized | Install Terraform and configure PATH |
-| Azure authentication failed | Run az login and verify subscription |
-| Backend initialization error | Run terraform init -reconfigure |
-| Storage access denied | Verify Storage Blob Data Contributor |
-| Azure authorization failed | Verify Azure RBAC permissions |
-| Storage account name unavailable | Use a globally unique name |
-| VM deployment failed | Verify VM size and regional availability |
-| SSH connection failed | Check NSG, public IP and SSH key |
-| Pipeline validation failed | Review Terraform syntax and variables |
-| Approval not triggered | Verify Azure DevOps environment checks |
+| `TF_VAR_admin_username` | `azureadmin` |
+| `TF_VAR_admin_ssh_public_key` | Your SSH **public** key line |
+| `TF_VAR_allowed_ssh_cidr` | Your public IPv4 address followed by `/32` |
 
-## 15. Cleanup and Destroy Resources
+Authorize the pipeline to use the variable group. Mark sensitive values as secret where appropriate. A public SSH key is not a private key, but it is still configuration you should manage carefully. Never store your private SSH key in the group.
 
-To avoid unnecessary Azure charges, destroy development infrastructure after testing.
+> **Pipeline configuration check:** The YAML in this repository currently does not include `- group: terraform-dev-variables`. Add it as shown above before relying on that variable group. Alternatively, define the three `TF_VAR_` variables as pipeline variables. The pipeline also uses `TerraformInstaller@1`; install the Terraform extension in your Azure DevOps organization if the task is not recognized.
 
-Navigate to:
+### Step 14 — Verify the pipeline configuration before running it
 
-terraform/environments/dev
+Open `pipelines/azure-pipelines.yml` and verify:
 
-Execute:
+- Terraform version is `1.10.5`.
+- Working directory is `terraform/environments/dev`.
+- Service connection is `sc-azure-terraform`.
+- Plan artifact name is `terraform-plan`.
+- Apply deployment environment is `terraform-dev-approval`.
+- The variable group or pipeline variables supply all three `TF_VAR_` values.
+- Backend storage account name matches the bootstrap storage account.
+- The pipeline identity has both Azure resource permissions and Blob data permissions.
+- The PR trigger behavior is intentional.
 
+The YAML uses `AzureCLI@2` to establish an Azure CLI session, then runs Terraform in that authenticated context. The backend uses Entra ID data-plane authentication. The pipeline publishes a saved plan and applies that same plan artifact after approval.
+
+### Step 15 — Run and approve the pipeline
+
+1. Push a change to the `main` branch or manually queue the pipeline.
+2. Open **Pipelines** and select the new run.
+3. In the **Terraform Plan** stage, check that Terraform initializes, formats, validates and generates a plan.
+4. Open the published `terraform-plan` artifact if you need to verify that it was produced.
+5. When the run reaches the `terraform-dev-approval` environment, review the approval request.
+6. Inspect the proposed infrastructure changes and approve or reject the deployment.
+7. After approval, confirm that the **Terraform Apply** stage downloads the plan and applies it successfully.
+8. Review the Terraform outputs in the pipeline log and verify the resources in Azure Portal.
+
+The pipeline is designed to apply the saved plan artifact rather than generate a different plan after approval. This means the changes applied are the changes that were reviewed, provided the source revision, artifact and state remain suitable for that deployment.
+
+## 7. Verify the deployed resources
+
+From Azure CLI:
+
+```bash
+az group list --output table
+az vm list --output table
+az network vnet list --output table
+az network nsg list --output table
+az storage account list --output table
+```
+
+From the development Terraform directory:
+
+```bash
+terraform state list
+terraform output
+terraform output -raw vm_public_ip
+```
+
+Confirm in Azure Portal that:
+
+- `rg-terraform-state` contains the state storage account and private `tfstate` container.
+- `rg-terraform-dev` contains the VNet, subnets, NSGs, public IP, NIC and VM.
+- The VM is attached to `snet-web`.
+- The Web NSG SSH rule is restricted to your configured IP range.
+- The Azure DevOps run shows a successful plan and approved apply.
+
+## 8. Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| `terraform: command not found` | Install Terraform locally or check PATH. The pipeline installs its own version. |
+| Azure login or subscription error | Run `az login`, then select and verify the correct subscription. |
+| Storage account name unavailable | Change the name in bootstrap and backend files; use a globally unique lowercase name. |
+| `terraform init` backend error | Confirm the state resource group, storage account, container and blob permissions. Run `terraform init -reconfigure` only when you understand the current state location. |
+| Blob authorization failure | Grant the signed-in identity or pipeline service-connection identity Storage Blob Data Contributor on the state container/account. |
+| Azure resource authorization failure | Check the identity's Azure RBAC role and assignment scope. |
+| Missing Terraform input variable | Confirm the matching `TF_VAR_` value or local `terraform.tfvars` value exists. |
+| SSH connection times out | Check the VM public IP, NSG rule, configured source CIDR, VM status and key path. |
+| SSH public-key authentication fails | Confirm the correct public key was passed to Terraform and use the matching private key to connect. |
+| VM size or regional capacity error | Check VM size availability in Central India and choose an available size if necessary. |
+| `TerraformInstaller@1` not found | Install/enable the Terraform task extension in Azure DevOps or update the pipeline to use an approved installation method. |
+| Approval does not appear | Confirm the deployment environment is named exactly `terraform-dev-approval` and has an enabled approval check. |
+| Pipeline cannot find the variable group | Add `- group: terraform-dev-variables` to the YAML and authorize the pipeline to use it. |
+| Plan/apply artifact missing | Check the plan stage completed and published `terraform-plan`; confirm the apply stage downloads that exact artifact. |
+
+## 9. Cleanup — avoid ongoing Azure charges
+
+Destroy the development infrastructure when you have finished testing and no longer need the VM or network resources.
+
+From the development environment directory:
+
+```bash
+cd terraform/environments/dev
 terraform plan -destroy
+```
 
-Review the proposed changes.
+Review the destroy plan carefully and make sure it targets only the development resources. Then run:
 
-Destroy the development infrastructure:
-
+```bash
 terraform destroy
+```
 
-Confirm the deletion.
+The bootstrap storage account contains the remote state for the development environment. **Do not delete the state resource group, storage account or container before destroying the development resources and confirming that you no longer need the state.** Keep the bootstrap state file and backend storage until the lifecycle of the main environment is complete.
 
-Important:
+The bootstrap storage account has `prevent_destroy = true`, so removing it requires an intentional change to the Terraform protection and a separate controlled cleanup. Do not remove that protection just to resolve an ordinary Terraform error.
 
-Do not delete the bootstrap state storage account until you no longer need the Terraform state or any further infrastructure management.
+## 10. Security and operational notes
 
-The state storage account is protected by prevent_destroy in the bootstrap configuration.
+- Keep private SSH keys, populated `terraform.tfvars`, state files and plan files out of Git.
+- Restrict SSH inbound access to a trusted public IP range; avoid `0.0.0.0/0` for SSH.
+- Keep the state container private and limit Blob data-plane access.
+- Use Workload Identity Federation rather than long-lived client secrets for Azure DevOps where possible.
+- Scope Azure RBAC assignments as narrowly as practical.
+- Protect the main branch and restrict who can approve infrastructure deployment.
+- Protect plan artifacts because they can contain sensitive infrastructure values.
+- Do not run concurrent applies against the same state.
+- Review Terraform plans before applying and review costs before creating Azure resources.
+- The example uses a public IP for a lab VM. For production, assess private networking, controlled administrative access, monitoring, backup, patching and additional security controls.
 
-After confirming that the state is no longer needed, remove the bootstrap infrastructure separately through a controlled cleanup procedure.
+## 11. Skills demonstrated
 
-## 16. Expected Project Outcome
+- Terraform and Infrastructure as Code
+- Azure Resource Manager and Azure CLI
+- Azure Resource Groups, VNets, subnets and NSGs
+- Azure Linux Virtual Machine provisioning
+- Azure Blob Storage remote Terraform state
+- Git and GitHub version control
+- Azure DevOps YAML pipelines
+- Terraform init, fmt, validate, plan and apply
+- Workload Identity Federation and Azure RBAC
+- Environment-based deployment approvals
+- Infrastructure verification and cleanup
 
-After successful implementation, the project demonstrates:
+## 12. Author
 
-- Automated Azure infrastructure provisioning.
-- Terraform Infrastructure as Code.
-- GitHub source control integration.
-- Azure Blob Storage remote state management.
-- Azure networking and VM provisioning.
-- Azure DevOps CI/CD automation.
-- Terraform Plan and Apply stages.
-- Manual deployment approvals.
-- Azure RBAC and identity management.
-
-## 17. Skills Demonstrated
-
-- Microsoft Azure Administration
-- Terraform
-- Infrastructure as Code
-- Azure Resource Manager
-- Azure Virtual Networks
-- Network Security Groups
-- Azure Virtual Machines
-- Azure Storage
-- Terraform Remote Backend
-- Git and GitHub
-- Azure DevOps
-- YAML Pipelines
-- CI/CD
-- Workload Identity Federation
-- RBAC
-- Infrastructure Automation
-- Linux Administration
-
-## 18. Future Enhancements
-
-The project can be extended with:
-
-1. Multiple environments (Dev, QA and Production).
-2. Terraform reusable modules.
-3. Azure Key Vault integration.
-4. Private Virtual Machines.
-5. Azure Bastion.
-6. Azure Monitor and Log Analytics.
-7. Terraform security scanning with Checkov.
-8. Automated infrastructure testing.
-9. Branch policies and pull request validation.
-10. Azure Policy and compliance controls.
-
-## 19. Author
-
-**Vishal Gharat**
-
+**Vishal Gharat**  
 System Administrator | Aspiring Azure DevOps Engineer
 
-Technical Skills:
+**Repository:** [Azure-Terraform-Devops-Project](https://github.com/vishalgharat19/Azure-Terraform-Devops-Project)
 
-- Microsoft Azure
-- Terraform
-- Azure DevOps
-- Git and GitHub
-- Docker
-- Kubernetes
-- Linux
-- CI/CD Pipelines
+---
 
-## 20. Conclusion
-
-This project demonstrates how Terraform and Azure DevOps can be integrated to automate Azure infrastructure provisioning.
-
-By implementing remote state management, infrastructure validation, automated planning, approval-based deployment and infrastructure cleanup, this project provides practical experience with real-world DevOps workflows.
-
-It serves as a hands-on portfolio project for Azure DevOps Engineer, Cloud Engineer and Infrastructure Engineer roles.
+This is a learning project and should be reviewed and hardened before any production use.
